@@ -35,10 +35,13 @@ import {
   HiOutlineBookOpen,
   HiOutlineSpeakerphone,
   HiOutlineKey,
+  HiOutlineSwitchHorizontal,
+  HiOutlineCurrencyRupee,
 } from 'react-icons/hi';
 import { ROLE_CONFIG } from '../../utils/constants';
 import { listAllocationExceptionsApi } from '../../api/pm/allocation.api';
 import { getMyKpiDefinitionAccessApi } from '../../api/kpiDefinitionRequest.api';
+import LakshyaLogo from '../common/LakshyaLogo';
 
 const allocExceptionsItem = { to: '/pm/allocation-exceptions', label: 'Allocation exceptions', icon: HiOutlineInbox, badgeKey: 'allocExceptions' };
 
@@ -448,6 +451,103 @@ kpiNavItems.admin         = [...kpiNavItems.admin,          ...hdWithSettings];
 kpiNavItems.sales_director = [...kpiNavItems.sales_director, ...hdBaseItems];
 kpiNavItems.md            = [...kpiNavItems.md,             ...hdBaseItems];
 kpiNavItems.director      = [...kpiNavItems.director,       ...hdBaseItems];
+// Finance has no KPI duties — falls back to the PM module, same as md/director.
+kpiNavItems.finance       = [];
+
+// ── Billing (Finance) ─────────────────────────────────────────────────────────
+// Finance lives inside the PM module: projects are what get billed. Appended
+// (not replacing) the existing per-role pmNavItems arrays above, so nothing
+// already there (Operations/Survey Management, Settings, etc.) is lost.
+const billingItem = { to: '/pm/billing', label: 'Billing Register', icon: HiOutlineCurrencyRupee };
+pmNavItems.finance = [
+  { to: '/pm/dashboard', label: 'PM Dashboard', icon: HiOutlineHome },
+  { to: '/pm/projects', label: 'All Projects', icon: HiOutlineFolderOpen },
+  billingItem,
+];
+pmNavItems.admin          = [...pmNavItems.admin,          billingItem];
+pmNavItems.md             = [...pmNavItems.md,             billingItem];
+pmNavItems.director       = [...pmNavItems.director,       billingItem];
+pmNavItems.senior_manager = [...pmNavItems.senior_manager, billingItem];
+
+// ── CSAT Nav Items ────────────────────────────────────────────────────────────
+// Client Surveys is now also its own top-level module (Header's module
+// switcher), separate from the Survey Management section already nested
+// inside pmNavItems above — kept both intentionally so nothing already live
+// in Project Management's sidebar changes; this is what the header's new
+// "Client Surveys" module button needs to show its own nav.
+const csatNavItems = {
+  admin: [
+    { to: '/csat/dashboard', label: 'CSAT Dashboard', icon: HiOutlineHome },
+    { to: '/csat/client-organisations', label: 'Client Orgs', icon: HiOutlineOfficeBuilding },
+    { to: '/csat/approval-inbox', label: 'Approval Inbox', icon: HiOutlineInbox },
+    {
+      label: 'Surveys',
+      icon: HiOutlineAnnotation,
+      children: [
+        { to: '/csat/surveys', label: 'Survey Builder', icon: HiOutlinePencilAlt },
+        { to: '/csat/send', label: 'Send Survey', icon: HiOutlinePaperAirplane },
+        { to: '/csat/responses', label: 'Survey Responses', icon: HiOutlineChartBar },
+      ],
+    },
+  ],
+  manager: [
+    { to: '/csat/dashboard', label: 'CSAT Dashboard', icon: HiOutlineHome },
+    { to: '/csat/client-organisations', label: 'Client Orgs', icon: HiOutlineOfficeBuilding },
+    { to: '/csat/send', label: 'Send Survey', icon: HiOutlinePaperAirplane },
+    { to: '/csat/my-requests', label: 'My Requests', icon: HiOutlineMyRequests },
+    { to: '/csat/responses', label: 'Survey Responses', icon: HiOutlineChartBar },
+  ],
+  // Read-only audiences
+  hr_admin: [
+    { to: '/csat/dashboard', label: 'CSAT Dashboard', icon: HiOutlineHome },
+    { to: '/csat/responses', label: 'Survey Responses', icon: HiOutlineChartBar },
+  ],
+};
+csatNavItems.senior_manager = csatNavItems.manager;
+csatNavItems.final_approver = csatNavItems.hr_admin;
+// Roles with no client-survey remit
+csatNavItems.employee = [];
+csatNavItems.md = [];
+csatNavItems.director = [];
+csatNavItems.sales_director = [];
+csatNavItems.finance = [];
+
+// ── Rostering Nav Items ───────────────────────────────────────────────────────
+// Roster managers (manager/senior_manager/sales_director) plan their own team;
+// admin + hr_admin see every team; everyone else gets their personal view only.
+// The Saturday Trend matrix lives as a tab inside the Saturday Roster page,
+// so it needs no nav entry of its own.
+const rosterSelfItems = [
+  { to: '/roster/dashboard', label: 'Roster Dashboard', icon: HiOutlineHome },
+  { to: '/roster/my', label: 'My Saturdays', icon: HiOutlineCalendar },
+  { to: '/roster/board', label: 'Saturday Trend', icon: HiOutlineTable },
+];
+
+const rosterManagerItems = [
+  { to: '/roster/dashboard', label: 'Roster Dashboard', icon: HiOutlineHome },
+  { to: '/roster/board', label: 'Saturday Roster', icon: HiOutlineCalendar },
+  { to: '/roster/swaps', label: 'Swaps & Comp-Offs', icon: HiOutlineSwitchHorizontal },
+  { to: '/roster/coverage', label: 'Coverage', icon: HiOutlineChartBar },
+  { to: '/roster/settings', label: 'Roster Settings', icon: HiOutlineCog },
+  { to: '/roster/my', label: 'My Saturdays', icon: HiOutlineClipboardCheck },
+];
+
+// Admin/HR administer the roster but are not rostered themselves
+const rosterAdminItems = rosterManagerItems.filter((i) => i.to !== '/roster/my');
+
+const rosterNavItems = {
+  employee: rosterSelfItems,
+  manager: rosterManagerItems,
+  senior_manager: rosterManagerItems,
+  sales_director: rosterManagerItems,
+  admin: rosterAdminItems,
+  hr_admin: rosterAdminItems,
+  final_approver: rosterSelfItems,
+  md: rosterSelfItems,
+  director: rosterSelfItems,
+  // Finance isn't rostered — personal/self view, consistent with md/director.
+  finance: rosterSelfItems,
+};
 
 export default function Sidebar({ collapsed, onToggle, onNavClick }) {
   const { user } = useSelector((state) => state.auth);
@@ -487,7 +587,8 @@ export default function Sidebar({ collapsed, onToggle, onNavClick }) {
     return () => { alive = false; };
   }, [user, hasStaticKpiDefLinks]);
 
-  const navMap = activeModule === 'pm' ? pmNavItems : kpiNavItems;
+  const navMapByModule = { pm: pmNavItems, roster: rosterNavItems, csat: csatNavItems, kpi: kpiNavItems };
+  const navMap = navMapByModule[activeModule] || kpiNavItems;
   const baseItems = navMap[user?.role] || navMap.employee || [];
 
   // Inject "Create/Edit KPI" and "KPI Definition Requests" into the role's
@@ -552,10 +653,15 @@ export default function Sidebar({ collapsed, onToggle, onNavClick }) {
         : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
     }`;
 
-  // PM module gets a different accent
-  const pmAccentClass = 'from-emerald-600 to-emerald-700';
-  const headerAccent = activeModule === 'pm' ? pmAccentClass : roleConfig.accentClass;
-  const headerLabel = activeModule === 'pm' ? 'Project Mgmt' : roleConfig.label;
+  // Each module carries its own header accent so the shell reads as a distinct app
+  const moduleAccent = {
+    pm: 'from-emerald-600 to-emerald-700',
+    roster: 'from-violet-600 to-violet-700',
+    csat: 'from-amber-600 to-amber-700',
+  };
+  const moduleLabel = { pm: 'Project Mgmt', roster: 'Rostering', csat: 'Client Surveys' };
+  const headerAccent = moduleAccent[activeModule] || roleConfig.accentClass;
+  const headerLabel = moduleLabel[activeModule] || roleConfig.label;
 
   return (
     <aside
@@ -564,10 +670,10 @@ export default function Sidebar({ collapsed, onToggle, onNavClick }) {
       {/* Role-accented header */}
       <div className={`h-16 flex items-center justify-between px-4 border-b border-gray-200 bg-gradient-to-r ${headerAccent}`}>
         <div className={`flex items-center ${collapsed ? 'justify-center w-full' : ''}`}>
-          <HiOutlineCollection className="w-7 h-7 text-white flex-shrink-0" />
+          <LakshyaLogo className="w-7 h-7 text-white flex-shrink-0" />
           {!collapsed && (
             <div className="ml-2">
-              <div className="text-xs text-white/70 leading-none">PLI Portal</div>
+              <div className="text-xs text-white/70 leading-none">Lakshya Portal</div>
               <div className="text-sm font-bold text-white leading-tight whitespace-nowrap">{headerLabel}</div>
             </div>
           )}

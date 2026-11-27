@@ -10,6 +10,7 @@ const DailyStatusLog = require('../../models/pm/DailyStatusLog');
 const ProjectNotificationRecipient = require('../../models/pm/ProjectNotificationRecipient');
 const User = require('../../models/User');
 const { NotFoundError, ForbiddenError, ValidationError, ConflictError, AllocationConflictError } = require('../../utils/errors');
+const { PM_PROJECT_STATUS } = require('../../config/constants');
 const pmSettingsService = require('./pmSettings.service');
 const alloc = require('./allocation.service');   // the ONE segment loader + writers (B1)
 // Helpdesk ticket exceptions share this flow (migration 047). models/helpdesk/index
@@ -180,11 +181,23 @@ const assertNameIsFree = async (name, excludeProjectId = null, clientName = null
   return clean;
 };
 
+// Billing outcome is Finance's to record — a project manager may declare a
+// project billable, but never that it has been billed. Stripped on both paths.
+const FINANCE_ONLY_FIELDS = ['isBilled', 'invoiceNumber', 'billedDate', 'billedById', 'billedAt'];
+const stripFinanceFields = (data) => {
+  const clean = { ...data };
+  for (const f of FINANCE_ONLY_FIELDS) delete clean[f];
+  return clean;
+};
+
 const createProject = async (data, user) => {
   const settings = await pmSettingsService.getSettings();
   const allowed = settings.allowedCreatorRoles || ['admin', 'manager', 'senior_manager'];
   if (!allowed.includes(user.role))
     throw new ForbiddenError(`Your role (${user.role}) is not permitted to create projects`);
+
+  // Finance-only fields (isBilled, invoiceNumber, etc.) can never be set at creation.
+  data = stripFinanceFields(data);
 
   // TODO: add prefix column to pm_project_types to enable auto-prefix
   // (PmProjectType model currently has no `prefix` field)
@@ -194,7 +207,7 @@ const createProject = async (data, user) => {
     managerId, ownerId, accountManagerId,
     status, billingType, projectType,
     startDate, endDate,
-    isProduct, isOperations,
+    isProduct, isOperations, isBillable,
   } = data;
 
   // Usage flags. Neither sent → Product (the historical behaviour). An
@@ -218,6 +231,7 @@ const createProject = async (data, user) => {
     projectType:      projectType || null,
     isProduct:        product,
     isOperations:     operations,
+    isBillable:       isBillable === true,
     startDate, endDate,
     createdById: user._id ?? user.id,
   });
@@ -269,6 +283,9 @@ const updateProject = async (id, data, user) => {
   if (!canManageProject(user) && String(project.managerId) !== String(user._id ?? user.id)) {
     throw new ForbiddenError('Only project manager or admin can update this project');
   }
+  // Finance-only fields (isBilled, invoiceNumber, etc.) can never be set via this path.
+  data = stripFinanceFields(data);
+
   // Explicit allowlist keeps updates to known model fields
   const ALLOWED_FIELDS = [
     'name', 'description', 'purpose', 'clientName', 'clientEmail', 'clientOrgId', 'notifyClient',
@@ -277,6 +294,7 @@ const updateProject = async (id, data, user) => {
     'isProduct', 'isOperations',      // usage flags — milestones are only created at creation time
     'startDate', 'endDate',           // planned dates — UI should only send on creation
     'actualStartDate', 'actualEndDate', // actual dates — editable post-creation
+    'isBillable',                      // project manager may flag billable, never the billed outcome itself
   ];
   const updateData = {};
   ALLOWED_FIELDS.forEach((key) => { if (key in data) updateData[key] = data[key]; });
@@ -293,6 +311,8 @@ const updateProject = async (id, data, user) => {
     && (updateData.isProduct === true || updateData.isProduct === 'true' || updateData.isProduct === 1 || updateData.isProduct === '1')
     && project.isProduct !== true;
 
+  const wasCompleted = project.status === PM_PROJECT_STATUS.COMPLETED;
+
   Object.assign(project, updateData);
   await project.save();
 
@@ -306,6 +326,13 @@ const updateProject = async (id, data, user) => {
       }
     }
   }
+
+  // A billable project reaching Completed is Finance's cue to invoice it
+  const nowCompleted = project.status === PM_PROJECT_STATUS.COMPLETED;
+  if (!wasCompleted && nowCompleted && project.isBillable && !project.isBilled) {
+    require('./billing.service').notifyFinanceReadyToBill(project).catch(() => {});
+  }
+
   return project;
 };
 

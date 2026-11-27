@@ -16,6 +16,7 @@ const KpiTemplate = require('./KpiTemplate');
 const KpiDefiner = require('./KpiDefiner');
 const KpiDefinitionApprover = require('./KpiDefinitionApprover');
 const KpiDefinitionChangeRequest = require('./KpiDefinitionChangeRequest');
+const LoginOtp = require('./LoginOtp');
 
 // ── PM Models ─────────────────────────────────────────────────────────────────
 const Project                    = require('./pm/Project');
@@ -118,6 +119,10 @@ Notification.belongsTo(User, { foreignKey: 'recipientId', as: 'recipient' });
 // ── AuditLog ──────────────────────────────────────────────────────────────────
 AuditLog.belongsTo(User, { foreignKey: 'changedById', as: 'changedBy' });
 
+// ── LoginOtp ──────────────────────────────────────────────────────────────────
+LoginOtp.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+User.hasMany(LoginOtp, { foreignKey: 'userId', as: 'loginOtps', onDelete: 'CASCADE' });
+
 // ── KpiTemplate ───────────────────────────────────────────────────────────────
 KpiTemplate.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
 
@@ -126,6 +131,7 @@ Project.belongsTo(User, { foreignKey: 'ownerId',          as: 'owner' });
 Project.belongsTo(User, { foreignKey: 'accountManagerId', as: 'accountManager' });
 Project.belongsTo(User, { foreignKey: 'managerId',        as: 'projectManager' });
 Project.belongsTo(User, { foreignKey: 'createdById',      as: 'createdBy' });
+Project.belongsTo(User, { foreignKey: 'billedById',       as: 'billedBy' });
 Project.hasMany(ProjectMember,               { foreignKey: 'projectId', as: 'members',               onDelete: 'CASCADE' });
 Project.hasMany(Milestone,                   { foreignKey: 'projectId', as: 'milestones',             onDelete: 'CASCADE' });
 Project.hasMany(Task,                        { foreignKey: 'projectId', as: 'tasks',                  onDelete: 'CASCADE' });
@@ -254,6 +260,44 @@ SurveyDispatchApproval.hasMany(SurveyDispatchApprovalFeedback, { foreignKey: 'su
 SurveyDispatchApprovalFeedback.belongsTo(SurveyDispatchApproval, { foreignKey: 'surveyDispatchApprovalId', as: 'approval' });
 SurveyDispatchApprovalFeedback.belongsTo(SurveyQuestion, { foreignKey: 'surveyQuestionId', as: 'question' });
 
+// ── Rostering Models ──────────────────────────────────────────────────────────
+const RosterWeek = require('./roster/RosterWeek');
+const RosterEntry = require('./roster/RosterEntry');
+const RosterCompOff = require('./roster/RosterCompOff');
+const RosterSwapRequest = require('./roster/RosterSwapRequest');
+const RosterSettings = require('./roster/RosterSettings');
+const RosterHoliday = require('./roster/RosterHoliday');
+const RosterLeave = require('./roster/RosterLeave');
+const RosterEntryChange = require('./roster/RosterEntryChange');
+
+RosterWeek.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+RosterWeek.hasMany(RosterEntry, { foreignKey: 'rosterWeekId', as: 'entries', onDelete: 'CASCADE' });
+
+RosterEntry.belongsTo(RosterWeek, { foreignKey: 'rosterWeekId', as: 'week' });
+RosterEntry.belongsTo(User, { foreignKey: 'employeeId', as: 'employee' });
+RosterEntry.belongsTo(User, { foreignKey: 'managerId', as: 'manager' });
+RosterEntry.belongsTo(User, { foreignKey: 'changedById', as: 'changedBy' });
+RosterEntry.belongsTo(User, { foreignKey: 'publishedById', as: 'publishedBy' });
+
+RosterCompOff.belongsTo(User, { foreignKey: 'employeeId', as: 'employee' });
+RosterCompOff.belongsTo(User, { foreignKey: 'grantedById', as: 'grantedBy' });
+RosterCompOff.belongsTo(RosterEntry, { foreignKey: 'rosterEntryId', as: 'rosterEntry' });
+
+RosterSwapRequest.belongsTo(RosterWeek, { foreignKey: 'rosterWeekId', as: 'week' });
+RosterSwapRequest.belongsTo(User, { foreignKey: 'requesterId', as: 'requester' });
+RosterSwapRequest.belongsTo(User, { foreignKey: 'targetId', as: 'target' });
+RosterSwapRequest.belongsTo(User, { foreignKey: 'decidedById', as: 'decidedBy' });
+RosterSwapRequest.belongsTo(RosterEntry, { foreignKey: 'requesterEntryId', as: 'requesterEntry' });
+RosterSwapRequest.belongsTo(RosterEntry, { foreignKey: 'targetEntryId', as: 'targetEntry' });
+
+RosterHoliday.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+RosterLeave.belongsTo(User, { foreignKey: 'employeeId', as: 'employee' });
+RosterLeave.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+
+RosterEntry.hasMany(RosterEntryChange, { foreignKey: 'rosterEntryId', as: 'changes', onDelete: 'CASCADE' });
+RosterEntryChange.belongsTo(RosterEntry, { foreignKey: 'rosterEntryId', as: 'entry' });
+RosterEntryChange.belongsTo(User, { foreignKey: 'changedById', as: 'changedBy' });
+
 // Export PM models so other files can import from associations
 module.exports = {
   Project, ProjectMember, Milestone, Task, DailyStatusLog, ProjectNotificationRecipient, PmSettings, PmHoliday, PmDocument,
@@ -265,4 +309,9 @@ module.exports = {
   ClientOrganisation, ClientEmployee, Survey, SurveyQuestion,
   SurveyDispatch, SurveyRecipient, SurveyResponse,
   SurveyDispatchApproval, SurveyDispatchApprovalFeedback,
+  // Rostering
+  RosterWeek, RosterEntry, RosterCompOff, RosterSwapRequest,
+  RosterSettings, RosterHoliday, RosterLeave, RosterEntryChange,
+  // Auth
+  LoginOtp,
 };

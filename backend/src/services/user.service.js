@@ -5,7 +5,7 @@ const Department = require('../models/Department');
 const KpiAssignment = require('../models/KpiAssignment');
 const KpiItem = require('../models/KpiItem');
 const { KPI_STATUS } = require('../config/constants');
-const { NotFoundError } = require('../utils/errors');
+const { NotFoundError, ForbiddenError } = require('../utils/errors');
 const { createAuditLog } = require('../middleware/auditLogger');
 const { findPlanForEmployee, applyPlanToAssignment, convertUncommittedAssignmentsOnDepartmentChange } = require('./kpiPlan.service');
 const { getFinancialYear, getQuarterFromMonth } = require('../utils/quarterHelper');
@@ -61,24 +61,47 @@ const getUsers = async (query = {}) => {
   };
 };
 
-const getUserById = async (id) => {
+// Roles allowed to look up any colleague's record
+const DIRECTORY_ROLES = ['admin', 'hr_admin', 'manager', 'senior_manager', 'sales_director', 'md', 'director', 'final_approver'];
+
+/**
+ * Fetch one user.
+ *
+ * `requester` scopes the lookup: a plain employee may only read their own
+ * record, or their own manager's. Without this an employee could enumerate the
+ * whole directory — name, email, phone, designation and reporting line — by
+ * walking UUIDs against this endpoint.
+ */
+const getUserById = async (id, requester) => {
   const user = await User.findByPk(id, {
     attributes: { exclude: ['passwordHash'] },
     include: userIncludes,
   });
   if (!user) throw new NotFoundError('User');
+
+  if (requester && !DIRECTORY_ROLES.includes(requester.role)) {
+    const isSelf = String(user.id) === String(requester._id);
+    const isOwnManager = String(requester.managerId || '') === String(user.id);
+    if (!isSelf && !isOwnManager) {
+      throw new ForbiddenError('You can only view your own profile');
+    }
+  }
+
   return user;
 };
 
 const mapCreateBody = (data) => {
-  const { department, manager, password, ...rest } = data;
+  // `password` is accepted and discarded — sign-in is email-OTP only, so new
+  // users are created without any password at all (see migration 013).
+  const { department, manager, password, passwordHash, ...rest } = data;
   return {
     ...rest,
     email: data.email?.toLowerCase?.() || data.email,
     employeeCode: data.employeeCode?.toUpperCase?.() || data.employeeCode,
     departmentId: department || null,
     managerId: manager || null,
-    passwordHash: password,
+    passwordHash: null,
+    mustChangePassword: false,
   };
 };
 
@@ -155,11 +178,11 @@ const updateUser = async (id, data, updatedBy) => {
   };
 
   const patch = { ...data };
-  if (patch.password) {
-    patch.passwordHash = patch.password;
-    patch.mustChangePassword = true;
-    delete patch.password;
-  }
+  // Passwords no longer exist — drop any that a stale client still sends so they
+  // can never be written to the row or leak into the audit log below.
+  delete patch.password;
+  delete patch.passwordHash;
+  delete patch.mustChangePassword;
   if (patch.department !== undefined) {
     patch.departmentId = patch.department;
     delete patch.department;
@@ -299,7 +322,9 @@ const updateUser = async (id, data, updatedBy) => {
     action: 'updated',
     changedBy: updatedBy,
     oldValue,
-    newValue: data,
+    // `patch` is the sanitised payload — never `data`, which may still carry
+    // secrets sent by an old client that we must not persist to the audit trail.
+    newValue: patch,
   });
 
   const full = await User.findByPk(user.id, {

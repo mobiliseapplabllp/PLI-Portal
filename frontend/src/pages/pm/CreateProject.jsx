@@ -86,6 +86,9 @@ export default function CreateProject() {
     // Created from Project Management → Product by default (milestones are created).
     isProduct:    true,
     isOperations: false,
+    // Must be answered explicitly before the project can be created — a
+    // deliberate commercial decision, no silent default.
+    isBillable:   null,
   });
 
   // Close member modal on Escape
@@ -160,6 +163,8 @@ export default function CreateProject() {
     if (!form.clientOrgId)  return toast.error('Select a client organisation');
     if (!form.projectType)  return toast.error('Select a project type');
     if (nameCheck.taken)    return toast.error(nameCheck.message || 'A project with this name already exists');
+    // Billable is a deliberate commercial decision — no silent default
+    if (form.isBillable === null) return toast.error('Please choose whether this project is billable');
     setSaving(true);
     const fullName = selectedOrg
       ? `${selectedOrg.name} - ${form.name.trim()}`
@@ -175,6 +180,7 @@ export default function CreateProject() {
         status:           form.status,
         isProduct:        form.isProduct !== false,
         isOperations:     form.isOperations === true,
+        isBillable:       form.isBillable === true,
         accountManagerId: derivedAccountManagerId || undefined,
         managerId:        derivedManagerId || (isMgr ? userId : undefined),
         startDate:        form.plannedStart || undefined,
@@ -486,6 +492,39 @@ export default function CreateProject() {
             </div>
           </div>
 
+        {/* Billing — the manager declares billability; Finance records the invoice */}
+        <div className="border-t border-gray-100 pt-4">
+          <Field label="Is this project billable to the client?" required>
+            <div className="flex gap-2">
+              {[
+                { value: true, label: 'Yes — billable' },
+                { value: false, label: 'No — not billable' },
+              ].map((opt) => (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => set('isBillable', opt.value)}
+                  className={`px-4 py-2 text-sm font-medium rounded-lg border transition ${
+                    form.isBillable === opt.value
+                      ? opt.value
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'bg-gray-600 border-gray-600 text-white'
+                      : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <p className="text-xs text-gray-400 mt-1">
+            {form.isBillable === true
+              ? 'Once marked Completed, this project reaches the Finance billing register. Only Finance can record the invoice.'
+              : form.isBillable === false
+                ? 'This project will not appear in the Finance billing register.'
+                : 'Required — you can change this later from the project page.'}
+          </p>
+        </div>
         </div>
       </form>
 
