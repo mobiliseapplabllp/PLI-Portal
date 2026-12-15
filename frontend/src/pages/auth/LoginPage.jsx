@@ -6,7 +6,22 @@ import {
   HiOutlineChartSquareBar, HiOutlineBriefcase, HiOutlineChatAlt2, HiOutlineCalendar,
 } from 'react-icons/hi';
 import LakshyaLogo from '../../components/common/LakshyaLogo';
-import { requestOtp, verifyOtp, clearError } from '../../store/authSlice';
+import { requestOtp, verifyOtp, loginWithSsoToken, clearError } from '../../store/authSlice';
+import { getSsoStatusApi, SSO_LOGIN_URL } from '../../api/auth.api';
+
+/** Maps the short error codes ssoAuth.controller.js puts in the URL fragment to plain English. */
+const SSO_ERROR_MESSAGES = {
+  account_not_found: 'Your Microsoft account isn’t linked to a Lakshya Portal account. Please contact your administrator.',
+  account_disabled: 'This account is disabled. Please contact your administrator.',
+  domain_not_allowed: 'Please sign in with your @mobilise.co.in Microsoft account.',
+  state_mismatch: 'That sign-in attempt expired or was invalid. Please try again.',
+  token_exchange_failed: 'Microsoft sign-in failed. Please try again.',
+  entra_rejected: 'Microsoft sign-in was cancelled or rejected.',
+  no_email_claim: 'Your Microsoft account has no email on file. Please contact your administrator.',
+  login_init_failed: 'Could not start Microsoft sign-in. Please try again.',
+  unexpected_error: 'Something went wrong signing in. Please try again.',
+};
+const ssoErrorMessage = (code) => SSO_ERROR_MESSAGES[code] || 'Microsoft sign-in failed. Please try again.';
 
 const OTP_LENGTH = 6;
 
@@ -100,6 +115,8 @@ export default function LoginPage() {
   const [notice, setNotice] = useState('');
   const [localError, setLocalError] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  const [ssoAvailable, setSsoAvailable] = useState(false);
+  const [ssoProcessing, setSsoProcessing] = useState(false);
 
   const identifierRef = useRef(null);
 
@@ -107,6 +124,39 @@ export default function LoginPage() {
   useEffect(() => {
     if (user) navigate('/', { replace: true });
   }, [user, navigate]);
+
+  // Only show the "Sign in with Microsoft" button when the backend actually
+  // has it configured — a silently-missing env var hides the button rather
+  // than offering a dead link. Never blocks OTP login if this call fails.
+  useEffect(() => {
+    getSsoStatusApi()
+      .then((res) => setSsoAvailable(!!res.data?.data?.configured))
+      .catch(() => setSsoAvailable(false));
+  }, []);
+
+  // Land back here after /api/auth/sso/callback redirects with #sso_token=...
+  // or #sso_error=... — handled once on mount, then the fragment is cleared
+  // so refreshing the page never re-processes a stale token.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.includes('sso_token=') && !hash.includes('sso_error=')) return;
+
+    const params = new URLSearchParams(hash.slice(1));
+    const token = params.get('sso_token');
+    const errorCode = params.get('sso_error');
+    window.history.replaceState(null, '', window.location.pathname);
+
+    if (errorCode) {
+      setLocalError(ssoErrorMessage(errorCode));
+      return;
+    }
+    if (token) {
+      setSsoProcessing(true);
+      dispatch(loginWithSsoToken(token)).finally(() => setSsoProcessing(false));
+    }
+    // Deliberately runs once on mount only — this is a one-shot landing handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => () => dispatch(clearError()), [dispatch]);
 
@@ -289,6 +339,31 @@ export default function LoginPage() {
                       {sending ? 'Sending code…' : <>Send sign-in code <HiOutlineArrowRight className="w-4 h-4" /></>}
                     </button>
                   </form>
+
+                  {ssoAvailable && (
+                    <>
+                      <div className="flex items-center gap-3 my-5">
+                        <span className="h-px flex-1 bg-slate-200" />
+                        <span className="text-xs text-slate-400">or</span>
+                        <span className="h-px flex-1 bg-slate-200" />
+                      </div>
+                      <a
+                        href={SSO_LOGIN_URL}
+                        className={`w-full py-3 flex items-center justify-center gap-2 rounded-lg border border-slate-200
+                                    text-slate-700 font-medium text-sm hover:bg-slate-50 transition
+                                    ${ssoProcessing ? 'opacity-50 pointer-events-none' : ''}`}
+                        aria-disabled={ssoProcessing}
+                      >
+                        <svg className="w-4 h-4" viewBox="0 0 21 21" aria-hidden="true">
+                          <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+                          <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+                          <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+                          <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+                        </svg>
+                        {ssoProcessing ? 'Signing you in…' : 'Sign in with Microsoft'}
+                      </a>
+                    </>
+                  )}
                 </>
               ) : (
                 <>

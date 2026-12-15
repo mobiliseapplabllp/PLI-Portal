@@ -37,4 +37,9 @@ router.post('/otp/verify', otpVerifyLimiter, otpVerifyValidator, validate, verif
 router.post('/logout', authenticate, logout);
 router.get('/me', authenticate, getMe);
 
+// Azure Entra SSO — alongside OTP, not replacing it. Entirely optional: if
+// ENTRA_SSO_* env vars are absent, these routes 503 and OTP keeps working
+// unaffected (see ssoAuth.service.js's isSsoConfigured() gate).
+router.use('/sso', require('./ssoAuth.routes'));
+
 module.exports = router;

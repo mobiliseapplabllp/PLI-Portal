@@ -68,8 +68,8 @@ const assertRequestQuota = async (userId) => {
   }
 };
 
-// Shared tail of a successful sign-in.
-const completeLogin = async (user, ipAddress) => {
+// Shared tail of a successful sign-in — used by both OTP and SSO.
+const completeLogin = async (user, ipAddress, method = 'otp') => {
   user.lastLogin = new Date();
   await user.save();
 
@@ -81,11 +81,11 @@ const completeLogin = async (user, ipAddress) => {
     entityId: user.id,
     action: 'login',
     changedBy: user.id,
-    newValue: { method: 'otp' },
+    newValue: { method },
     ipAddress,
   });
 
-  logger.success(`Login (otp): ${user.name} (${user.employeeCode} · ${user.role}) from ${ipAddress}`);
+  logger.success(`Login (${method}): ${user.name} (${user.employeeCode} · ${user.role}) from ${ipAddress}`);
 
   const plain = user.get({ plain: true });
   delete plain.passwordHash;
@@ -222,4 +222,9 @@ const purgeExpiredOtps = async () => {
   });
 };
 
-module.exports = { generateToken, requestLoginOtp, verifyLoginOtp, purgeExpiredOtps };
+module.exports = {
+  generateToken, requestLoginOtp, verifyLoginOtp, purgeExpiredOtps,
+  // Exported for ssoAuth.service.js — SSO signs in an EXISTING user the exact
+  // same way OTP does (same tokens, same audit trail), just a different method label.
+  completeLogin, findByIdentifier,
+};

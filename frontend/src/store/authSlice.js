@@ -23,6 +23,19 @@ export const verifyOtp = createAsyncThunk('auth/verifyOtp', async ({ identifier,
   }
 });
 
+// SSO hands back only a token via the URL fragment (see LoginPage.jsx) — this
+// stores it, then calls /me to get the user, same end state verifyOtp reaches.
+export const loginWithSsoToken = createAsyncThunk('auth/loginWithSsoToken', async (token, { dispatch, rejectWithValue }) => {
+  localStorage.setItem('token', token);
+  const result = await dispatch(loadUser());
+  if (result.meta.requestStatus === 'rejected') {
+    localStorage.removeItem('token');
+    return rejectWithValue('Could not complete sign-in. Please try again.');
+  }
+  localStorage.setItem('user', JSON.stringify(result.payload));
+  return { token, user: result.payload };
+});
+
 export const loadUser = createAsyncThunk('auth/loadUser', async (_, { rejectWithValue }) => {
   try {
     const res = await getMeApi();
@@ -80,6 +93,20 @@ const authSlice = createSlice({
         state.token = action.payload.token;
       })
       .addCase(verifyOtp.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      // SSO sign-in — same shape/outcome as verifyOtp
+      .addCase(loginWithSsoToken.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(loginWithSsoToken.fulfilled, (state, action) => {
+        state.loading = false;
+        state.user = action.payload.user;
+        state.token = action.payload.token;
+      })
+      .addCase(loginWithSsoToken.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })
